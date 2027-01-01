@@ -1,0 +1,1 @@
+window.CANTEENLIVE_API_BASE = "";

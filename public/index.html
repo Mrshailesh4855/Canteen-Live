@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CanteenLive — Real-Time Canteen Order System</title>
+<meta name="description" content="Order canteen food from your phone, track it live, skip the crowd.">
+<link rel="stylesheet" href="styles.css">
+<script src="runtime-config.js"></script>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#f97316">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🍽️</text></svg>">
+</head>
+<body>
+<div id="scrollProgress" aria-hidden="true"></div>
+
+<header class="topbar">
+  <div class="brand" onclick="showView('order')">
+    <div class="brand-logo">🍽️</div>
+    <div>
+      <div class="brand-name" id="brandName">Canteen<span>Live</span></div>
+      <div class="brand-sub" id="brandTagline">Skip the queue. Track live.</div>
+    </div>
+  </div>
+  <nav class="tabs">
+    <button id="tab-order" class="tab active" onclick="showView('order')">🍔 Order Food</button>
+    <button id="tab-my" class="tab" onclick="showView('my')">🧾 My Orders <span id="myBadge" class="badge hidden">0</span></button>
+    <button id="tab-staff" class="tab" onclick="showView('staff')">👨‍🍳 Staff Dashboard</button>
+  </nav>
+  <button class="btn theme-btn" onclick="openQrConnect()" title="Student QR connect">📷 QR Connect</button>
+  <button class="btn theme-btn" id="installBtn" onclick="installApp()" title="Save app for future use">📲 Save App</button>
+  <button class="btn theme-btn" onclick="openThemePicker()" title="Change theme">🎨 Theme</button>
+  <div class="live-pill" id="livePill"><span class="dot"></span><span id="liveText">Connecting…</span></div>
+</header>
+
+<!-- ============ ORDER VIEW ============ -->
+<main id="view-order" class="view">
+  <section class="hero grid12">
+    <div class="hero-text span-7">
+      <canvas id="heroGL" aria-hidden="true"></canvas>
+      <div class="num-label"><span class="num-chip">01</span> Live canteen ordering</div>
+      <h1>Hello, hungry?<br><span class="gray-line">Order ahead. Skip the queue.</span></h1>
+      <p>No crowd at the counter, no guessing. Place your order, watch it move
+         <b>Placed → Preparing → Ready</b> in real time, and walk in only when your token is called.</p>
+      <div class="mono-pill">$ canteenlive --order --live <span class="mono-ok">✔ ready</span></div>
+      <div class="hero-stats">
+        <div class="hstat"><b id="statWait">–</b><small>est. wait</small></div>
+        <div class="hstat"><b id="statQueue">–</b><small>orders in queue</small></div>
+        <div class="hstat"><b id="statRush">–</b><small>current rush</small></div>
+        <div class="hstat"><b id="statDone">–</b><small>served today</small></div>
+      </div>
+    </div>
+    <div class="hero-card span-5" id="heroCard">
+      <div class="num-label"><span class="num-chip">03</span> Live at the counter</div>
+      <div id="heroLive"><p class="muted">Loading live queue…</p></div>
+    </div>
+  </section>
+
+  <section class="toolbar">
+    <div class="search-box">
+      <span>🔍</span>
+      <input id="searchInput" type="search" placeholder="Search dosa, biryani, chai…" oninput="debouncedRenderMenu()">
+    </div>
+    <div class="chips" id="categoryChips"></div>
+    <label class="veg-toggle"><input type="checkbox" id="vegOnly" onchange="renderMenu()"> <span class="veg-dot"></span> Veg only</label>
+    <select id="sortSel" onchange="renderMenu()" class="sort-sel">
+      <option value="popular">Sort: Popular</option>
+      <option value="price-low">Price: Low → High</option>
+      <option value="price-high">Price: High → Low</option>
+      <option value="fast">Fastest first</option>
+    </select>
+  </section>
+
+  <div class="layout grid12">
+    <section class="span-8">
+      <div class="num-label"><span class="num-chip">02</span> Fresh from the kitchen</div>
+      <h2 class="section-title">Today's Menu <span class="muted small" id="menuCount"></span></h2>
+      <div id="menuGrid" class="menu-grid">
+        <div class="skeleton-card"><div class="skeleton skeleton-img"></div><div class="skeleton skeleton-line w70"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line w40"></div></div>
+        <div class="skeleton-card"><div class="skeleton skeleton-img"></div><div class="skeleton skeleton-line w70"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line w40"></div></div>
+        <div class="skeleton-card"><div class="skeleton skeleton-img"></div><div class="skeleton skeleton-line w70"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line w40"></div></div>
+        <div class="skeleton-card"><div class="skeleton skeleton-img"></div><div class="skeleton skeleton-line w70"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line w40"></div></div>
+        <div class="skeleton-card"><div class="skeleton skeleton-img"></div><div class="skeleton skeleton-line w70"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line w40"></div></div>
+        <div class="skeleton-card"><div class="skeleton skeleton-img"></div><div class="skeleton skeleton-line w70"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line w40"></div></div>
+      </div>
+    </section>
+
+    <aside class="cart-panel span-4" id="cartPanel">
+      <h3>🛒 Your Cart <span id="cartCount" class="badge">0</span></h3>
+      <div id="cartItems"><p class="muted">Cart is empty. Add something tasty 👈</p></div>
+      <div id="cartSummary" class="hidden">
+        <div class="row"><span>Subtotal</span><b id="cartSubtotal">₹0</b></div>
+        <div class="row"><span>GST (5%)</span><b id="cartGst">₹0</b></div>
+        <div class="row total"><span>Total</span><b id="cartTotal">₹0</b></div>
+        <button class="btn primary big" onclick="openCheckout()">Place Order →</button>
+        <p class="muted small center">Pay by UPI / Cash / Card at pickup counter</p>
+      </div>
+    </aside>
+  </div>
+</main>
+
+<!-- ============ MY ORDERS VIEW ============ -->
+<main id="view-my" class="view hidden">
+  <h2 class="section-title">🧾 My Orders <span class="live-tag">● LIVE</span></h2>
+  <p class="muted">Status updates automatically — no refresh needed. When your order is <b>READY</b>, show your token + pickup code at the counter.</p>
+  <div id="myOrders"></div>
+</main>
+
+<!-- ============ STAFF VIEW ============ -->
+<main id="view-staff" class="view hidden">
+  <div id="staffGate" class="gate">
+    <div class="gate-card">
+      <div class="gate-emoji">👨‍🍳</div>
+      <h2>Staff Login</h2>
+      <p class="muted">Enter the canteen staff PIN to open the live order queue.</p>
+      <input id="pinInput" type="password" inputmode="numeric" maxlength="8" placeholder="Enter staff PIN"
+             onkeydown="if(event.key==='Enter') staffLogin()">
+      <button class="btn primary big" id="loginBtn" onclick="staffLogin()">Open Live Queue →</button>
+      <p class="muted small">Use the staff PIN created during first-run setup.</p>
+    </div>
+  </div>
+
+  <div id="staffDash" class="hidden">
+    <div class="staff-head">
+      <h2 class="section-title">👨‍🍳 Live Order Queue <span class="live-tag">● LIVE</span></h2>
+      <div class="staff-actions">
+        <input id="staffSearch" type="search" placeholder="Search token / name / phone" oninput="debouncedRenderStaff()">
+        <button class="btn" onclick="openAddItem()">➕ Add Menu Item</button>
+        <button class="btn" onclick="openSettings()">⚙️ Canteen Settings</button>
+        <button class="btn" onclick="openChangePin()">🔑 Change PIN</button>
+        <button class="btn" onclick="staffLogout()">Logout</button>
+      </div>
+    </div>
+
+    <div class="stat-cards" id="staffStats"></div>
+
+    <div class="kanban" id="kanban"></div>
+
+    <section class="panel" id="analyticsPanel">
+      <h3>💰 Income & Rate Analytics <button class="btn" style="float:right" onclick="loadAnalytics()">↻ Refresh</button></h3>
+      <div id="analytics"><p class="muted">Loading analytics…</p></div>
+    </section>
+
+    <div class="staff-grid">
+      <section class="panel">
+        <h3>📊 Today's Insights</h3>
+        <div id="insights"></div>
+      </section>
+      <section class="panel">
+        <h3>🍽️ Menu & Stock Control</h3>
+        <p class="muted small">Changes appear on student phones instantly.</p>
+        <div id="menuControl"></div>
+      </section>
+    </div>
+
+    <section class="panel">
+      <h3>🕘 Completed / Cancelled Today</h3>
+      <div id="historyList"></div>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <p><b>CanteenLive</b> — Real-Time Canteen Order System · Mini Project · Live updates via Server-Sent Events · Zero-install Node.js</p>
+</footer>
+
+<!-- Mobile cart bar -->
+<button id="mobileCartBar" class="mobile-cart hidden" onclick="document.getElementById('cartPanel').scrollIntoView({behavior:'smooth'})">
+  🛒 View Cart · <span id="mobileCartText">0 items</span>
+</button>
+
+<!-- First-run setup modal -->
+<div id="setupModal" class="modal hidden">
+  <div class="modal-card">
+    <div class="gate-emoji center">🍽️</div>
+    <h3 class="center">Welcome to CanteenLive</h3>
+    <p class="muted center">One-time production setup. Create your staff PIN — there is no default PIN.</p>
+    <label>Canteen name<input id="setupName" placeholder="e.g. Keystone College Canteen"></label>
+    <label>Create staff PIN (min 6 characters)<input id="setupPin" type="password" placeholder="Choose a strong PIN"></label>
+    <label>Confirm staff PIN<input id="setupPin2" type="password" placeholder="Repeat PIN"></label>
+    <label class="veg-toggle"><input type="checkbox" id="setupMenu" checked> Start with the standard Indian canteen menu (you can edit prices/stock later)</label>
+    <button class="btn primary big" id="setupBtn" onclick="completeSetup()">Complete Setup →</button>
+  </div>
+</div>
+
+<!-- Change PIN modal -->
+<div id="changePinModal" class="modal hidden">
+  <div class="modal-card">
+    <button class="modal-x" onclick="closeModal('changePinModal')">✕</button>
+    <h3>Change staff PIN</h3>
+    <label>Current PIN<input id="cpCurrent" type="password"></label>
+    <label>New PIN (min 6 characters)<input id="cpNew" type="password"></label>
+    <button class="btn primary big" onclick="changePin()">Update PIN</button>
+  </div>
+</div>
+
+<!-- Checkout modal -->
+<div id="checkoutModal" class="modal hidden">
+  <div class="modal-card">
+    <button class="modal-x" onclick="closeModal('checkoutModal')">✕</button>
+    <h3>Confirm your order</h3>
+    <div id="checkoutItems"></div>
+    <label>Your name<input id="coName" placeholder="e.g. Shailesh Dhasade"></label>
+    <label>Mobile number<input id="coPhone" inputmode="tel" maxlength="13" placeholder="10-digit mobile number"></label>
+    <div class="two">
+      <label>Payment
+        <select id="coPayment"><option>UPI</option><option>Cash</option><option>Card</option></select>
+      </label>
+      <label>Pickup
+        <select id="coPickup"><option>ASAP</option><option>In 15 min</option><option>In 30 min</option></select>
+      </label>
+    </div>
+    <label>Note for kitchen (optional)<input id="coNote" placeholder="Less spicy, extra chutney…"></label>
+    <div class="row total"><span>Total to pay</span><b id="coTotal">₹0</b></div>
+    <button class="btn primary big" id="placeBtn" onclick="placeOrder()">✅ Place Order</button>
+  </div>
+</div>
+
+<!-- Success modal -->
+<div id="successModal" class="modal hidden">
+  <div class="modal-card center">
+    <div class="success-emoji">🎉</div>
+    <h3>Order placed!</h3>
+    <div class="token-box">
+      <small>YOUR TOKEN</small>
+      <div id="successToken" class="token-big">C-101</div>
+      <small>Pickup code: <b id="successCode">0000</b> · Ready in ~<b id="successEta">10</b> min</small>
+    </div>
+    <p class="muted">Track it live in <b>My Orders</b>. We'll alert you here when it's ready.</p>
+    <button class="btn primary big" onclick="closeModal('successModal'); showView('my')">Track My Order →</button>
+  </div>
+</div>
+
+<!-- Add item modal -->
+<div id="addItemModal" class="modal hidden">
+  <div class="modal-card">
+    <button class="modal-x" onclick="closeModal('addItemModal')">✕</button>
+    <h3 id="itemModalTitle">Add menu item</h3><input type="hidden" id="aiId">
+    <label>Item name<input id="aiName" placeholder="e.g. Misal Pav"></label>
+    <div class="two">
+      <label>Price (₹)<input id="aiPrice" type="number" min="1" placeholder="70"></label>
+      <label>Emoji<input id="aiEmoji" maxlength="4" placeholder="🍲"></label>
+    </div>
+    <div class="two">
+      <label>Category
+        <select id="aiCategory">
+          <option>Snacks</option><option>Main Course</option><option>South Indian</option>
+          <option>Chinese</option><option>Beverages</option><option>Desserts</option>
+        </select>
+      </label>
+      <label>Stock<input id="aiStock" type="number" min="0" value="30"></label>
+    </div>
+    <div class="two">
+      <label>Prep time (min)<input id="aiPrep" type="number" min="1" value="8"></label>
+      <label>Type
+        <select id="aiVeg"><option value="true">Veg</option><option value="false">Non-veg</option></select>
+      </label>
+    </div>
+    <label>Description<input id="aiDesc" placeholder="Short tasty description"></label>
+    <label>Food image — upload photo
+      <input id="aiImageFile" type="file" accept="image/jpeg,image/png,image/webp" onchange="previewItemImage(event)">
+    </label>
+    <label>…or paste image URL (https)<input id="aiImageUrl" placeholder="https://example.com/dosa.jpg" oninput="previewItemImageUrl()"></label>
+    <div class="img-preview-wrap"><img id="aiPreview" class="img-preview hidden" alt="Item preview">
+      <button class="btn danger-ghost hidden" id="aiRemoveImg" onclick="removeItemImage()">Remove image</button></div>
+    <button class="btn primary big" id="aiSaveBtn" onclick="saveMenuItem()">Add to Menu</button>
+  </div>
+</div>
+
+<!-- Theme picker modal -->
+<div id="themeModal" class="modal hidden">
+  <div class="modal-card">
+    <button class="modal-x" onclick="closeModal('themeModal')">✕</button>
+    <h3>🎨 Choose theme</h3>
+    <p class="muted small">Applies instantly on this device. Staff can set the canteen default in Canteen Settings.</p>
+    <div class="theme-grid" id="themeGrid"></div>
+  </div>
+</div>
+
+<!-- Canteen settings modal -->
+<div id="settingsModal" class="modal hidden">
+  <div class="modal-card">
+    <button class="modal-x" onclick="closeModal('settingsModal')">✕</button>
+    <h3>⚙️ Canteen Settings</h3>
+    <label>Canteen name<input id="setName" placeholder="e.g. Keystone College Canteen"></label>
+    <label>Tagline<input id="setTagline" placeholder="Skip the queue. Track live."></label>
+    <label>Public URL (after deploying online — QR then works from anywhere, no same Wi-Fi)
+      <input id="setPublicUrl" placeholder="https://your-canteen.onrender.com"></label>
+    <label>Default theme for all students</label>
+    <div class="theme-grid" id="settingsThemeGrid"></div>
+    <button class="btn primary big" onclick="saveSettings()">Save Settings</button>
+  </div>
+</div>
+
+<button id="backTop" class="back-top" onclick="window.scrollTo({top:0,behavior:'smooth'})" title="Back to top">↑</button>
+<!-- QR connect modal -->
+<div id="qrModal" class="modal hidden">
+  <div class="modal-card center">
+    <button class="modal-x" onclick="closeModal('qrModal')">✕</button>
+    <h3>📷 Scan to order</h3>
+    <p class="muted small" id="qrNote">Loading connection info…</p>
+    <div class="qr-wrap"><canvas id="qrCanvas" width="320" height="320"></canvas></div>
+    <label style="text-align:left">Connect link
+      <select id="qrUrlSelect" onchange="renderQr()"></select>
+    </label>
+    <p class="qr-url" id="qrUrlText"></p>
+    <div class="qr-actions">
+      <button class="btn" onclick="copyQrLink()">🔗 Copy Link</button>
+      <button class="btn" onclick="downloadQr()">⬇ Download QR</button>
+      <button class="btn" onclick="printQrPoster()">🖨 Print Poster</button>
+      <button class="btn primary" onclick="saveCurrentCanteen()">⭐ Save for Future</button>
+    </div>
+    <div id="savedCanteens" style="text-align:left"></div>
+  </div>
+</div>
+
+<div id="toasts"></div>
+<script src="qr.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

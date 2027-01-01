@@ -1,0 +1,19 @@
+version: 1
+frontend:
+  phases:
+    preBuild:
+      commands:
+        - nvm use 20
+        - npm ci
+        - npx ampx pipeline-deploy --branch $AWS_BRANCH --app-id $AWS_APP_ID
+        - npx ampx generate outputs --branch $AWS_BRANCH --app-id $AWS_APP_ID
+        - node -e "const fs=require('fs');const o=JSON.parse(fs.readFileSync('amplify_outputs.json'));const u=o.custom&&o.custom.API_URL;if(!u)throw new Error('Amplify API output was not generated');fs.writeFileSync('public/runtime-config.js','window.CANTEENLIVE_API_BASE = '+JSON.stringify(u)+';\\n')"
+    build:
+      commands:
+        - echo "CanteenLive static frontend ready"
+  artifacts:
+    baseDirectory: public
+    files:
+      - '**/*'
+  cache:
+    paths: []

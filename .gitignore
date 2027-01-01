@@ -1,0 +1,7 @@
+data/db.json
+data/config.json
+data/backups/
+.env
+node_modules/
+amplify_outputs.json
+.amplify/
